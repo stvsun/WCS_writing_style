@@ -29,10 +29,10 @@ We verify the framework across cyclic material-point tests and three-dimensional
 \label{sec:intro}
 
 % Stage 1: Physical motivation and multiphysics coupling significance.
-Coupled hydro-mechanical processes in porous media govern applications ranging from geologic carbon storage to impact mitigation in saturated metamaterials. In these systems, pore-scale fluid transport and microstructural evolution directly drive macroscopic deformation. Consequently, purely empirical constitutive closures often fail outside narrow calibration regimes.
+Coupled hydro-mechanical processes in porous media govern engineering applications ranging from geologic carbon storage to impact mitigation in saturated metamaterials. In these systems, pore-scale fluid transport and microstructural evolution directly drive macroscopic deformation. Purely empirical closures fail outside narrow calibration regimes.
 
 % Stage 2: Taxonomy of existing paradigms and their exact bottlenecks.
-Classical phenomenological plasticity theories offer analytical tractability and guaranteed stability. However, their predefined yield surfaces rarely capture evolving fabric anisotropy or complex loading histories. Direct multiscale homogenization schemes, such as nested finite element ($\text{FE}^2$) or $\text{FE}\times\text{DEM}$ methods, resolve grain-scale kinematics directly. Yet these nested solvers incur prohibitive computational costs in three-dimensional boundary-value problems.
+Classical phenomenological plasticity theories offer analytical tractability and guaranteed stability. However, their predefined yield surfaces rarely capture evolving fabric anisotropy or complex loading histories. Direct multiscale homogenization schemes, such as nested finite element ($\text{FE}^2$) or $\text{FE}\times\text{DEM}$ methods, resolve grain-scale kinematics directly. Yet these nested solvers remain computationally intractable in three-dimensional boundary-value problems.
 
 % Stage 3: Proposed contribution and roadmap.
 To bridge microstructural fidelity and continuum-scale efficiency, we introduce a thermodynamically consistent, Sobolev-regularized neural constitutive framework. The remainder of this paper is organized as follows. Section~\ref{sec:formulation} presents the kinematics, balance laws, and thermodynamic restrictions of the coupled poromechanical system. Section~\ref{sec:implementation} details the Sobolev training formulation and consistent tangent derivation. Section~\ref{sec:examples} provides verification benchmarks and boundary-value simulations, and Section~\ref{sec:conclusion} summarizes our main findings.
@@ -52,7 +52,7 @@ where $\bsigmap$ denotes the Biot effective Cauchy stress tensor, $b \in [0, 1]$
 
 \begin{remark}[Recovery of Classical Terzaghi Effective Stress]
 \label{rem:terzaghi}
-When the solid grain bulk modulus $K_{\mathrm{s}}$ far exceeds the drained skeleton bulk modulus $K_{\mathrm{d}}$, the Biot coefficient approaches unity ($b = 1 - K_{\mathrm{d}}/K_{\mathrm{s}} \to 1$). In this incompressible-grain limit, Eq.~\eqref{eq:momentum} recovers the classical Terzaghi effective stress principle.
+When the solid grain bulk modulus $K_s$ far exceeds the drained skeleton bulk modulus $K_d$, the Biot coefficient approaches unity. In this incompressible-grain limit, the momentum balance equation recovers the classical Terzaghi effective stress principle.
 \end{remark}
 
 \section{Sobolev Training and Algorithmic Implementation}
@@ -68,11 +68,11 @@ where $\ten{\theta} \in \R^{N_{\theta}}$ collects the network parameters, $\hat{
 \section{Numerical Examples}
 \label{sec:examples}
 
-We first verify frame indifference and thermodynamic consistency through material-point loading tests. We then demonstrate numerical stability in a three-dimensional drained compression boundary-value problem.
+We first verify frame indifference and thermodynamic consistency through material-point loading tests. We then demonstrate numerical stability in a three-dimensional drained compression boundary-value problem, where unconstrained $L_2$ surrogates lose ellipticity past peak load.
 
 \section{Conclusions}
 \label{sec:conclusion}
 
-We have presented a thermodynamically consistent constitutive framework that couples continuum poromechanics with Sobolev-regularized neural potentials. Future work will extend this small-strain isothermal formulation to finite-strain thermo-hydro-mechanical coupling with evolving fracture networks.
+We have presented a thermodynamically consistent constitutive framework that couples continuum poromechanics with Sobolev-regularized neural potentials. Three simplifications remain. Future work will extend this small-strain isothermal formulation to finite-strain thermo-hydro-mechanical coupling with evolving fracture networks.
 
 \end{document}

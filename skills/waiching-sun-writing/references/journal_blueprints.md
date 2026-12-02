@@ -42,38 +42,45 @@ Target length: **6–10 paragraphs** (~1,000–1,600 words).
 
 ---
 
-## 3. Formulation & Methodology Sections (Sections 2–3)
+## 3. Flexible, Narrative-Aligned Formulation & Methodology Architecture
 
-Divide theoretical formulation cleanly from numerical/ML implementation:
-- **Section 2 (Governing Equations / Constitutive Theory)**:
-  - Kinematics and geometric configuration first.
-  - Balance laws (mass, momentum, energy) and entropy inequality (Clausius–Duhem inequality).
-  - Constitutive assumptions and thermodynamic conjugate pairs derived systematically.
-  - Use `\begin{remark}` blocks to contrast the formulation against simplified classical theories.
-- **Section 3 (Discretization / Operator Split / Learning Architecture)**:
-  - Weak form, function spaces, and stability considerations (e.g., LBB condition for mixed $u$-$p$ poromechanics).
-  - Or, for SciML papers: architecture design, geometric invariants used as inputs, Sobolev loss functional definition, training data generation / active learning loop, and consistent tangent derivation via automatic differentiation for finite element integration.
-  - Include a self-contained `\begin{algorithm}` block summarizing the offline training or online return-mapping / time-stepping loop.
+Rather than forcing a rigid section count across every paper, design the section hierarchy so that the narrative is logically sound, easy for a CMAME reader to follow, and faithful to both the author's intent and the underlying software architecture:
 
----
-
-## 4. Numerical Examples & Verification Section (Section 4)
-
-Always order numerical examples from **rigorous verification** to **complex capability demonstration**:
-1. **Example 1 — Analytical / Benchmark Verification**:
-   - Material-point or simple boundary-value problem with a known analytical or high-fidelity reference solution (e.g., 1D Terzaghi consolidation, simple shear / pure dilation symmetry test, manufactured solution).
-   - Purpose: Verify convergence rate, frame invariance under rigid-body rotation, or thermodynamic dissipation non-negativity.
-2. **Example 2 — Ablation / Sensitivity / Extrapolation Study**:
-   - Compare the proposed framework against baseline alternatives (e.g., unconstrained MLP vs. thermodynamics-informed architecture, or $L_2$ vs. $H^1$ Sobolev training) under unseen loading paths or cyclic loading-unloading.
-3. **Example 3 — Complex 2D/3D Boundary-Value Problem or Experimental Validation**:
-   - Demonstrate performance inside a full finite element solver (e.g., strain localization in a fluid-saturated specimen, perforated metamaterial plate, triaxial compression of digital rock).
-   - **Prose Rule for Interpreting Plots**: Never write *"Figure 5 shows that the red line is close to the black dots."* Instead, write: *"As shown in Fig. 5, enforcing polyconvexity of the learned stored energy functional prevents spurious loss of ellipticity during softening, enabling the Newton–Raphson solver to converge quadratically past the peak load where unconstrained surrogates diverge."*
+- **Principle 1 — Clean Scale & Module Separation**:
+  Organize the formulation sections so that global governing equations (continuum balance laws or multibody equations of motion), geometric/kinematic or data-to-model representations (e.g., $\mu$CT-to-chart pipelines, manifold parameterizations), and local constitutive/contact mechanics are presented in a logical, non-circular sequence without forward-reference tangles.
+- **Principle 2 — Intentional Theorems, Propositions & Derivation Placement**:
+  - Introduce `proposition`, `theorem`, `lemma`, or `corollary` environments **when necessary for understanding** a structural mathematical guarantee (e.g., linear/angular momentum conservation, thermodynamic consistency, frame indifference, Lipschitz bounds).
+  - Follow the narrative pattern of landmark computational mechanics papers: **explain the physical and mathematical intention first, state the necessary theorem or governing relation, and then provide the proof or derivation where needed**.
+  - **Main Text vs. Appendix Split**: Keep detailed derivations that are essential to understanding the core ideas and narrative in the **main text**. When multi-step proofs or secondary algebraic derivations are not key to following the core narrative, move them to an **Appendix** if they remain helpful for verification/completeness, or **remove them entirely** if they are unnecessary for the target CMAME audience.
+- **Principle 3 — Mandatory Global–Local Schematic & Self-Contained Algorithm Block**:
+  - Include at least one **visual global–local workflow schematic** (e.g., TikZ diagram) that clearly separates offline calibration/preprocessing from the online time-stepping or Newton-iteration loop.
+  - Include at least one **self-contained `\begin{algorithm}` block** with explicit `Require:` (inputs), `Ensure:` (outputs), and step-by-step operations cross-referencing exact equation numbers (`Eq. (X)`).
 
 ---
 
-## 5. Conclusion Blueprint (Section 5)
+## 4. Two-Tier Verification, Physics Applications & Honest-Claims Ledger
+
+Whether organized as a single section or split into dedicated **Numerical Verification** and **Application to Physics / Mechanics** sections, enforce the following calibrated standards:
+
+1. **Two-Tier V&V Requirement**:
+   - **Tier 1 (Analytical / Method Verification)**: Include at least one benchmark against an analytical or closed-form solution (verifying conservation laws, patch tests, convergence rates, or scaling exponents).
+   - **Tier 2 (Complex 3D Boundary-Value Application)**: Include at least one realistic 3D boundary-value problem demonstrating emergent physical behavior.
+   - **Head-to-Head Baseline Ablations (Recommended)**: Where applicable, compare competing representations or solvers under identical geometry and boundary conditions to isolate the mechanism responsible for accuracy or stability gains.
+2. **Strict Honest-Claims, Statistical Scatter & Boundary Diagnostics Ledger**:
+   - Report **ensemble mean $\pm$ standard deviation** across random seeds whenever stochastic packings, microstructures, or initializations influence the response.
+   - State **explicit protocol-validity rejection criteria** whenever any run in an ensemble is excluded (e.g., servo instability, wedging, solver divergence).
+   - Provide **dedicated boundary-condition and modeling limitation diagnostics** (e.g., quantifying how rigid platens vs. a flexible membrane, finite REV size, or penalty compliance affect macroscopic observables), and state candidly when differences between methods fall within ensemble scatter.
+3. **Full Performance & Amortization Ledger (Main Text or Appendix)**:
+   - For frameworks with offline calibration or neural training, report: (i) offline calibration/training cost table, (ii) online per-step wall time plus a hardware-normalized throughput metric (e.g., Cundall number $C = N_T B / T_{\mathrm{wall}}$), (iii) kernel optimization speedup breakdown with quantitative parity error, and (iv) explicit break-even threshold.
+   - **Reader-Burden Rule**: To avoid overburdening the main physics narrative, detailed training cost tables, kernel micro-benchmarks, and break-even algebra may be placed in an **Appendix** with a concise summary in the main text.
+4. **Prose Rule for Interpreting Plots & Tables**:
+   - Never write *"Figure 5 shows that the red line is close to the black dots."* Every figure and table must be discussed in a self-contained paragraph block ($\ge 120$ words) explaining what is plotted, the physical mechanism, and the quantitative takeaway.
+
+---
+
+## 5. Conclusion Blueprint
 
 Target length: **2–4 paragraphs**.
 1. **Paragraph 1 (Synthesis)**: Restate the core theoretical and computational framework developed and the fundamental mechanics/SciML bottleneck it resolves.
-2. **Paragraph 2 (Key Findings)**: Summarize the quantitative findings from the numerical experiments (what was verified, why the mechanism succeeded).
-3. **Paragraph 3 (Candid Limitations & Future Directions)**: Explicitly identify current simplifying assumptions (e.g., small-strain kinematics, isothermal assumption, rate-independence) and state concrete extensions in progress.
+2. **Paragraph 2 (Key Quantitative Findings)**: Summarize the verified numerical and physical findings with exact metrics that match the Abstract and body sections identically.
+3. **Paragraph 3 (Candid Limitations & Future Directions)**: Explicitly identify current modeling or boundary assumptions and state concrete extensions in progress.

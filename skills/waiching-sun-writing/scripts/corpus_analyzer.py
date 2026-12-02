@@ -3,12 +3,11 @@
 # requires-python = ">=3.9"
 # dependencies = []
 # ///
-"""Corpus Analyzer CLI for the `waiching-sun-writing` Antigravity Skill.
+"""Corpus Analyzer CLI for the `waiching-sun-writing` skill.
 
 Extracts empirical writing style signatures, section-level rhetorical patterns,
 LaTeX macro definitions, theorem/remark environment usage, and before/after
-revision diffs from local or Google Drive directories designated by
-Prof. WaiChing Sun.
+revision diffs from local or shared folders designated by Prof. WaiChing Sun.
 
 Usage:
     python3 scripts/corpus_analyzer.py ingest --paths <dir1> [<dir2> ...] --output manifest.json
@@ -20,19 +19,34 @@ Usage:
 import argparse
 from collections import Counter, defaultdict
 import difflib
+import html
 import json
-import os
 from pathlib import Path
 import re
 import statistics
 import subprocess
 import sys
-import xml.etree.ElementTree as ET
 import zipfile
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List
 
 
 SUPPORTED_EXTENSIONS = {".tex", ".sty", ".bib", ".docx", ".pdf", ".md", ".txt"}
+PDFTOTEXT_TIMEOUT_SECS = 30
+CLASSIFY_SAMPLE_CHARS = 8000
+MIN_SENTENCE_WORDS = 4
+MAX_SENTENCE_WORDS = 120
+SHORT_BUCKET_UPPER = 15
+MEDIUM_BUCKET_UPPER = 30
+COMPLEX_BUCKET_UPPER = 45
+WORDS_PER_1K = 1000.0
+TOP_TRANSITIONS_LIMIT = 20
+TOP_STARTERS_LIMIT = 10
+TOP_PACKAGES_LIMIT = 40
+TOP_ENVS_LIMIT = 40
+TOP_REMARKS_LIMIT = 25
+SAMPLE_DIFF_LIMIT = 30
+ROUND_DIGITS = 2
+BUCKET_ROUND_DIGITS = 3
 
 PROPOSAL_KEYWORDS = {
     "proposal",
@@ -53,7 +67,7 @@ PROPOSAL_KEYWORDS = {
     "project_description",
     "project_summary",
     "thrust",
-    "bAA",
+    "baa",
     "foa",
 }
 
@@ -117,23 +131,23 @@ POST_EQUATION_STARTERS = [
 
 
 def extract_text_from_docx(path: Path) -> str:
-    """Extract plain text paragraphs from a .docx file using stdlib zipfile + XML."""
+    """Extract plain text paragraphs from a .docx file without XML parsing."""
     try:
         with zipfile.ZipFile(path, "r") as zf:
             if "word/document.xml" not in zf.namelist():
                 return ""
-            xml_content = zf.read("word/document.xml")
-        tree = ET.fromstring(xml_content)
-        namespace = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
-        paragraphs = []
-        for p in tree.findall(".//w:p", namespace):
-            texts = [t.text for t in p.findall(".//w:t", namespace) if t.text]
-            if texts:
-                paragraphs.append("".join(texts))
-        return "\n\n".join(paragraphs)
+            xml_text = zf.read("word/document.xml").decode("utf-8", errors="replace")
     except Exception as exc:
         sys.stderr.write(f"[WARN] Failed to read docx {path}: {exc}\n")
         return ""
+
+    paragraphs: List[str] = []
+    for p_block in re.findall(r"<w:p(?:\s[^>]*)?>(.*?)</w:p>", xml_text, re.DOTALL):
+        runs = re.findall(r"<w:t(?:\s[^>]*)?>(.*?)</w:t>", p_block, re.DOTALL)
+        joined = html.unescape("".join(runs)).strip()
+        if joined:
+            paragraphs.append(joined)
+    return "\n\n".join(paragraphs)
 
 
 def extract_text_from_pdf(path: Path) -> str:
@@ -143,7 +157,7 @@ def extract_text_from_pdf(path: Path) -> str:
             ["pdftotext", str(path), "-"],
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=PDFTOTEXT_TIMEOUT_SECS,
             check=False,
         )
         if res.returncode == 0 and res.stdout.strip():
@@ -155,13 +169,24 @@ def extract_text_from_pdf(path: Path) -> str:
     return ""
 
 
+def _read_document_text(fpath: Path, ext: str) -> str:
+    """Read raw text from supported document extensions."""
+    if ext in {".tex", ".sty", ".bib", ".md", ".txt"}:
+        try:
+            return fpath.read_text(encoding="utf-8", errors="replace")
+        except Exception as exc:
+            sys.stderr.write(f"[WARN] Could not read {fpath}: {exc}\n")
+            return ""
+    if ext == ".docx":
+        return extract_text_from_docx(fpath)
+    if ext == ".pdf":
+        return extract_text_from_pdf(fpath)
+    return ""
+
+
 def strip_latex_comments(tex: str) -> str:
     """Remove unescaped LaTeX comments while preserving line structure."""
-    lines = []
-    for line in tex.splitlines():
-        cleaned = re.sub(r"(?<!\\)%.*$", "", line)
-        lines.append(cleaned)
-    return "\n".join(lines)
+    return "\n".join(re.sub(r"(?<!\\)%.*$", "", line) for line in tex.splitlines())
 
 
 def classify_document(path: Path, raw_text: str) -> str:
@@ -173,16 +198,16 @@ def classify_document(path: Path, raw_text: str) -> str:
         return "bibliography"
 
     path_lower = str(path).lower()
-    sample_lower = raw_text[:8000].lower()
+    sample_lower = raw_text[:CLASSIFY_SAMPLE_CHARS].lower()
 
     if any(k in path_lower for k in ("student", "draft_v1", "before", "rough")):
         return "student_draft"
 
     proposal_hits = sum(
-        1 for kw in PROPOSAL_KEYWORDS if kw.lower() in path_lower or kw.lower() in sample_lower
+        1 for kw in PROPOSAL_KEYWORDS if kw in path_lower or kw in sample_lower
     )
     journal_hits = sum(
-        1 for kw in JOURNAL_KEYWORDS if kw.lower() in path_lower or kw.lower() in sample_lower
+        1 for kw in JOURNAL_KEYWORDS if kw in path_lower or kw in sample_lower
     )
 
     if (
@@ -196,6 +221,35 @@ def classify_document(path: Path, raw_text: str) -> str:
     return "journal_manuscript"
 
 
+def _scan_target_path(
+    target: Path, records: List[Dict[str, Any]], category_counts: Counter
+) -> None:
+    """Scan a file or directory tree and append ingested document metadata."""
+    files_to_scan = [target] if target.is_file() else sorted(target.rglob("*"))
+    for fpath in files_to_scan:
+        if not fpath.is_file():
+            continue
+        ext = fpath.suffix.lower()
+        if ext not in SUPPORTED_EXTENSIONS:
+            continue
+        if any(part.startswith(".") for part in fpath.parts):
+            continue
+
+        raw_text = _read_document_text(fpath, ext)
+        doc_type = classify_document(fpath, raw_text)
+        category_counts[doc_type] += 1
+        records.append(
+            {
+                "path": str(fpath),
+                "filename": fpath.name,
+                "extension": ext,
+                "category": doc_type,
+                "size_bytes": fpath.stat().st_size,
+                "char_count": len(raw_text),
+            }
+        )
+
+
 def cmd_ingest(args: argparse.Namespace) -> int:
     """Ingest and classify files from user-designated paths."""
     records: List[Dict[str, Any]] = []
@@ -206,41 +260,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
         if not target.exists():
             sys.stderr.write(f"[WARN] Path does not exist: {target}\n")
             continue
-
-        files_to_scan = [target] if target.is_file() else sorted(target.rglob("*"))
-        for fpath in files_to_scan:
-            if not fpath.is_file():
-                continue
-            ext = fpath.suffix.lower()
-            if ext not in SUPPORTED_EXTENSIONS:
-                continue
-            if any(part.startswith(".") for part in fpath.parts):
-                continue
-
-            raw_text = ""
-            if ext in {".tex", ".sty", ".bib", ".md", ".txt"}:
-                try:
-                    raw_text = fpath.read_text(encoding="utf-8", errors="replace")
-                except Exception as exc:
-                    sys.stderr.write(f"[WARN] Could not read {fpath}: {exc}\n")
-                    continue
-            elif ext == ".docx":
-                raw_text = extract_text_from_docx(fpath)
-            elif ext == ".pdf":
-                raw_text = extract_text_from_pdf(fpath)
-
-            doc_type = classify_document(fpath, raw_text)
-            category_counts[doc_type] += 1
-            records.append(
-                {
-                    "path": str(fpath),
-                    "filename": fpath.name,
-                    "extension": ext,
-                    "category": doc_type,
-                    "size_bytes": fpath.stat().st_size,
-                    "char_count": len(raw_text),
-                }
-            )
+        _scan_target_path(target, records, category_counts)
 
     manifest = {
         "input_paths": [str(Path(p).expanduser().resolve()) for p in args.paths],
@@ -293,6 +313,34 @@ def parse_latex_macros(tex: str) -> List[Dict[str, Any]]:
     return macros
 
 
+def _collect_tex_metadata(
+    cleaned: str,
+    packages: Counter,
+    macro_map: Dict[str, Dict[str, Any]],
+    macro_usage: Counter,
+    env_counts: Counter,
+    remark_intros: List[str],
+) -> None:
+    """Collect packages, macros, environments, and remark openings from cleaned LaTeX."""
+    for pkg_match in re.finditer(r"\\usepackage(?:\[[^\]]*\])?\{([^}]+)\}", cleaned):
+        for pkg in pkg_match.group(1).split(","):
+            packages[pkg.strip()] += 1
+
+    for macro in parse_latex_macros(cleaned):
+        mname = macro["name"]
+        if mname not in macro_map:
+            macro_map[mname] = macro
+        macro_usage[mname] += 1
+
+    for env_match in re.finditer(r"\\begin\{([a-zA-Z*]+)\}", cleaned):
+        env_counts[env_match.group(1)] += 1
+
+    for rem_match in re.finditer(
+        r"\\begin\{remark\}(?:\[[^\]]*\])?\s*([^\n]{20,220})", cleaned, re.IGNORECASE
+    ):
+        remark_intros.append(rem_match.group(1).strip())
+
+
 def cmd_extract_latex(args: argparse.Namespace) -> int:
     """Extract LaTeX macros, theorem environments, and package usage from corpus."""
     manifest_path = Path(args.manifest).expanduser().resolve()
@@ -310,42 +358,19 @@ def cmd_extract_latex(args: argparse.Namespace) -> int:
     tex_files = [
         f for f in manifest.get("files", []) if f.get("extension") in {".tex", ".sty"}
     ]
+    cleaned_sources: List[str] = []
 
-    for item in tex_files:
-        fpath = Path(item["path"])
-        if not fpath.exists():
-            continue
-        raw = fpath.read_text(encoding="utf-8", errors="replace")
-        cleaned = strip_latex_comments(raw)
-
-        # Packages
-        for pkg_match in re.finditer(r"\\usepackage(?:\[[^\]]*\])?\{([^}]+)\}", cleaned):
-            for pkg in pkg_match.group(1).split(","):
-                packages[pkg.strip()] += 1
-
-        # Macros
-        for m in parse_latex_macros(cleaned):
-            mname = m["name"]
-            if mname not in macro_map:
-                macro_map[mname] = m
-            macro_usage[mname] += 1
-
-        # Environments
-        for env_match in re.finditer(r"\\begin\{([a-zA-Z*]+)\}", cleaned):
-            env_counts[env_match.group(1)] += 1
-
-        # Remark openings
-        for rem_match in re.finditer(
-            r"\\begin\{remark\}(?:\[[^\]]*\])?\s*([^\n]{20,220})", cleaned, re.IGNORECASE
-        ):
-            remark_intros.append(rem_match.group(1).strip())
-
-    # Count actual macro invocations across all .tex files
     for item in tex_files:
         fpath = Path(item["path"])
         if not fpath.exists():
             continue
         cleaned = strip_latex_comments(fpath.read_text(encoding="utf-8", errors="replace"))
+        cleaned_sources.append(cleaned)
+        _collect_tex_metadata(
+            cleaned, packages, macro_map, macro_usage, env_counts, remark_intros
+        )
+
+    for cleaned in cleaned_sources:
         for mname in macro_map:
             hits = len(re.findall(re.escape(mname) + r"(?![a-zA-Z])", cleaned))
             macro_usage[mname] += hits
@@ -361,10 +386,10 @@ def cmd_extract_latex(args: argparse.Namespace) -> int:
 
     profile = {
         "tex_files_analyzed": len(tex_files),
-        "top_packages": dict(packages.most_common(40)),
-        "environment_counts": dict(env_counts.most_common(40)),
+        "top_packages": dict(packages.most_common(TOP_PACKAGES_LIMIT)),
+        "environment_counts": dict(env_counts.most_common(TOP_ENVS_LIMIT)),
         "macros": sorted_macros,
-        "sample_remark_openings": remark_intros[:25],
+        "sample_remark_openings": remark_intros[:TOP_REMARKS_LIMIT],
     }
 
     out_path = Path(args.output).expanduser().resolve()
@@ -378,13 +403,11 @@ def clean_prose_for_sentences(text: str, is_tex: bool = True) -> List[str]:
     """Convert raw LaTeX or Markdown into clean prose sentences for stylometric analysis."""
     if is_tex:
         text = strip_latex_comments(text)
-        # Extract body if \begin{document} exists
         doc_match = re.search(
             r"\\begin\{document\}(.*?)\\end\{document\}", text, re.DOTALL
         )
         if doc_match:
             text = doc_match.group(1)
-        # Replace display math with a placeholder token so sentence punctuation stays intact
         text = re.sub(
             r"\\begin\{(equation\*?|align\*?|gather\*?|multline\*?|eqnarray\*?)\}.*?\\end\{\1\}",
             " [DISPLAY_EQ] ",
@@ -393,55 +416,58 @@ def clean_prose_for_sentences(text: str, is_tex: bool = True) -> List[str]:
         )
         text = re.sub(r"\\\[.*?\\\]", " [DISPLAY_EQ] ", text, flags=re.DOTALL)
         text = re.sub(r"\$\$.*?\$\$", " [DISPLAY_EQ] ", text, flags=re.DOTALL)
-        # Replace inline math with a single token
         text = re.sub(r"\$[^$]+\$", "[MATH]", text)
-        # Remove structural commands
-        text = re.sub(r"\\(?:section|subsection|subsubsection|paragraph|caption|label|ref|eqref|cite|citep|citet)\*?\{[^}]*\}", " ", text)
+        text = re.sub(
+            r"\\(?:section|subsection|subsubsection|paragraph|caption|label|ref|eqref|cite|citep|citet)\*?\{[^}]*\}",
+            " ",
+            text,
+        )
         text = re.sub(r"\\begin\{[^}]+\}|\\end\{[^}]+\}", " ", text)
         text = re.sub(r"\\[a-zA-Z]+\*?\{([^}]*)\}", r"\1", text)
         text = re.sub(r"\\[a-zA-Z]+", " ", text)
 
-    # Split into paragraphs and sentences
     raw_sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z\[])", re.sub(r"\s+", " ", text))
-    sentences = []
-    for s in raw_sentences:
-        s_clean = s.strip()
-        words = s_clean.split()
-        if 4 <= len(words) <= 120:
-            sentences.append(s_clean)
-    return sentences
+    return [
+        s.strip()
+        for s in raw_sentences
+        if MIN_SENTENCE_WORDS <= len(s.strip().split()) <= MAX_SENTENCE_WORDS
+    ]
+
+
+def _map_section_category(title: str) -> str:
+    """Map a LaTeX section heading to a canonical academic section category."""
+    if "intro" in title:
+        return "introduction"
+    if any(k in title for k in ("formul", "constitut", "theor", "govern", "model", "framework", "kinemat")):
+        return "formulation"
+    if any(k in title for k in ("numer", "examp", "verif", "valid", "experim", "result", "bench")):
+        return "numerical_examples"
+    if any(k in title for k in ("conclu", "summar", "discuss", "closing")):
+        return "conclusion"
+    if any(k in title for k in ("thrust", "task", "object", "approach", "method", "plan")):
+        return "proposal_technical"
+    return "other"
 
 
 def split_into_sections(text: str, is_tex: bool = True) -> Dict[str, str]:
     """Split a document into canonical academic sections."""
     sections: Dict[str, List[str]] = defaultdict(list)
-    if is_tex:
-        text = strip_latex_comments(text)
-        abs_match = re.search(r"\\begin\{abstract\}(.*?)\\end\{abstract\}", text, re.DOTALL)
-        if abs_match:
-            sections["abstract"].append(abs_match.group(1))
-
-        sec_pattern = re.compile(r"\\section\*?\{([^}]+)\}")
-        matches = list(sec_pattern.finditer(text))
-        for idx, m in enumerate(matches):
-            title = m.group(1).lower()
-            start = m.end()
-            end = matches[idx + 1].start() if idx + 1 < len(matches) else len(text)
-            body = text[start:end]
-            if "intro" in title:
-                sections["introduction"].append(body)
-            elif any(k in title for k in ("formul", "constitut", "theor", "govern", "model", "framework", "kinemat")):
-                sections["formulation"].append(body)
-            elif any(k in title for k in ("numer", "examp", "verif", "valid", "experim", "result", "bench")):
-                sections["numerical_examples"].append(body)
-            elif any(k in title for k in ("conclu", "summar", "discuss", "closing")):
-                sections["conclusion"].append(body)
-            elif any(k in title for k in ("thrust", "task", "object", "approach", "method", "plan")):
-                sections["proposal_technical"].append(body)
-            else:
-                sections["other"].append(body)
-    else:
+    if not is_tex:
         sections["full_text"].append(text)
+        return {k: "\n\n".join(v) for k, v in sections.items()}
+
+    text = strip_latex_comments(text)
+    abs_match = re.search(r"\\begin\{abstract\}(.*?)\\end\{abstract\}", text, re.DOTALL)
+    if abs_match:
+        sections["abstract"].append(abs_match.group(1))
+
+    sec_pattern = re.compile(r"\\section\*?\{([^}]+)\}")
+    matches = list(sec_pattern.finditer(text))
+    for idx, match in enumerate(matches):
+        start = match.end()
+        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(text)
+        cat = _map_section_category(match.group(1).lower())
+        sections[cat].append(text[start:end])
 
     return {k: "\n\n".join(v) for k, v in sections.items()}
 
@@ -454,8 +480,9 @@ def compute_text_metrics(sentences: List[str], raw_text: str) -> Dict[str, Any]:
     lengths = [len(s.split()) for s in sentences]
     transitions: Counter = Counter()
     for s in sentences:
+        lower_s = s.lower()
         for phrase in TRANSITION_PHRASES:
-            if s.startswith(phrase) or s.lower().startswith(phrase.lower()):
+            if lower_s.startswith(phrase.lower()):
                 transitions[phrase] += 1
 
     post_eq_counts: Counter = Counter()
@@ -478,24 +505,31 @@ def compute_text_metrics(sentences: List[str], raw_text: str) -> Dict[str, Any]:
         )
     )
 
+    n_sents = len(lengths)
     buckets = {
-        "short_lt_15": round(sum(1 for l in lengths if l < 15) / len(lengths), 3),
-        "medium_15_to_30": round(sum(1 for l in lengths if 15 <= l <= 30) / len(lengths), 3),
-        "complex_31_to_45": round(sum(1 for l in lengths if 31 <= l <= 45) / len(lengths), 3),
-        "long_gt_45": round(sum(1 for l in lengths if l > 45) / len(lengths), 3),
+        "short_lt_15": round(sum(1 for ln in lengths if ln < SHORT_BUCKET_UPPER) / n_sents, BUCKET_ROUND_DIGITS),
+        "medium_15_to_30": round(
+            sum(1 for ln in lengths if SHORT_BUCKET_UPPER <= ln <= MEDIUM_BUCKET_UPPER) / n_sents,
+            BUCKET_ROUND_DIGITS,
+        ),
+        "complex_31_to_45": round(
+            sum(1 for ln in lengths if MEDIUM_BUCKET_UPPER < ln <= COMPLEX_BUCKET_UPPER) / n_sents,
+            BUCKET_ROUND_DIGITS,
+        ),
+        "long_gt_45": round(sum(1 for ln in lengths if ln > COMPLEX_BUCKET_UPPER) / n_sents, BUCKET_ROUND_DIGITS),
     }
 
     return {
-        "sentence_count": len(sentences),
+        "sentence_count": n_sents,
         "word_count": total_words,
-        "sentence_length_mean": round(statistics.mean(lengths), 2),
-        "sentence_length_median": round(statistics.median(lengths), 2),
-        "sentence_length_stdev": round(statistics.stdev(lengths), 2) if len(lengths) > 1 else 0.0,
+        "sentence_length_mean": round(statistics.mean(lengths), ROUND_DIGITS),
+        "sentence_length_median": round(statistics.median(lengths), ROUND_DIGITS),
+        "sentence_length_stdev": round(statistics.stdev(lengths), ROUND_DIGITS) if n_sents > 1 else 0.0,
         "sentence_length_buckets": buckets,
-        "first_person_plural_per_1k_words": round(we_count * 1000.0 / total_words, 2),
-        "passive_markers_per_1k_words": round(passive_hits * 1000.0 / total_words, 2),
-        "top_transitions": dict(transitions.most_common(20)),
-        "post_equation_starters": dict(post_eq_counts.most_common(10)),
+        "first_person_plural_per_1k_words": round(we_count * WORDS_PER_1K / total_words, ROUND_DIGITS),
+        "passive_markers_per_1k_words": round(passive_hits * WORDS_PER_1K / total_words, ROUND_DIGITS),
+        "top_transitions": dict(transitions.most_common(TOP_TRANSITIONS_LIMIT)),
+        "post_equation_starters": dict(post_eq_counts.most_common(TOP_STARTERS_LIMIT)),
     }
 
 
@@ -520,30 +554,16 @@ def cmd_analyze_style(args: argparse.Namespace) -> int:
         if not fpath.exists():
             continue
         ext = item.get("extension", "")
-        if ext == ".tex":
-            raw = fpath.read_text(encoding="utf-8", errors="replace")
-            is_tex = True
-        elif ext == ".docx":
-            raw = extract_text_from_docx(fpath)
-            is_tex = False
-        elif ext == ".pdf":
-            raw = extract_text_from_pdf(fpath)
-            is_tex = False
-        else:
-            raw = fpath.read_text(encoding="utf-8", errors="replace")
-            is_tex = False
-
+        raw = _read_document_text(fpath, ext)
         if not raw.strip():
             continue
 
-        sents = clean_prose_for_sentences(raw, is_tex=is_tex)
-        by_category_sentences[cat].extend(sents)
+        is_tex = ext == ".tex"
+        by_category_sentences[cat].extend(clean_prose_for_sentences(raw, is_tex=is_tex))
         by_category_raw[cat].append(raw)
 
-        sec_map = split_into_sections(raw, is_tex=is_tex)
-        for sec_name, sec_body in sec_map.items():
-            sec_sents = clean_prose_for_sentences(sec_body, is_tex=is_tex)
-            by_section_sentences[sec_name].extend(sec_sents)
+        for sec_name, sec_body in split_into_sections(raw, is_tex=is_tex).items():
+            by_section_sentences[sec_name].extend(clean_prose_for_sentences(sec_body, is_tex=is_tex))
             by_section_raw[sec_name].append(sec_body)
 
     category_profiles = {
@@ -603,7 +623,7 @@ def cmd_compare_drafts(args: argparse.Namespace) -> int:
         "before_metrics": compute_text_metrics(before_sents, before_raw),
         "after_metrics": compute_text_metrics(after_sents, after_raw),
         "replacement_count": len(replacements),
-        "sample_transformations": replacements[:30],
+        "sample_transformations": replacements[:SAMPLE_DIFF_LIMIT],
     }
 
     out_path = Path(args.output).expanduser().resolve()
