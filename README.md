@@ -1,6 +1,6 @@
 # `WCS_writing_style` (`waiching-sun-writing` & `cmame-manuscript-critic`)
 
-This repository houses Prof. **WaiChing Sun's** academic writing, revision, and *CMAME* manuscript review skills for **Google Antigravity**, **Claude Code**, and **OpenAI Codex**. It preserves Prof. Sun's intellectual voice—conceptual reframing, physical-threshold openings, and candid technical rigor—while enforcing *The Elements of Style*, *The Craft of Research*, and anti-LLM prose structure rules.
+This repository houses Prof. **WaiChing Sun's** academic writing, revision, and *CMAME* manuscript review skills for **Google Antigravity**, **Claude Code**, and **OpenAI Codex**. It is designed to draft, structure, and revise academic journal manuscripts, research grant proposals (DoD ARO/AFOSR/ONR, NSF CMMI/OAC/CAREER, DOE ASCR/BES), and student/co-author drafts in the authentic writing style, mathematical notation, and anti-LLM prose discipline of **Prof. WaiChing Sun** (Columbia University).
 
 ---
 
