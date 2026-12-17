@@ -1,8 +1,8 @@
 ---
 name: waiching-sun-writing
 description: >-
-  Use when drafting or revising mechanics papers, grant proposals, or student
-  drafts in Prof. WaiChing Sun's concise, rigorous, anti-LLM style.
+  Draft or revise mechanics papers, conference and seminar abstracts, grant
+  proposals, and student drafts in Prof. WaiChing Sun's scholarly voice.
 license: MIT
 metadata:
   author: "WaiChing Sun"
@@ -23,7 +23,7 @@ Draft, structure, and revise academic journal manuscripts, research grant propos
 
 ## Prerequisites
 
-- **Runtime**: Python 3.7+ standard library only (`scripts/style_linter.py` and `scripts/corpus_analyzer.py` require no external packages or API keys).
+- **Runtime**: Python 3.9+ standard library only (`scripts/style_linter.py` and `scripts/corpus_analyzer.py` require no external packages or API keys).
 - **Optional CLI**: `pdftotext` (Poppler) if ingesting PDF files via `corpus_analyzer.py`.
 
 ## Available Scripts
@@ -50,6 +50,8 @@ python3 -B scripts/corpus_analyzer.py ingest --paths "/path/to/papers" --output 
 
 Read **only** the reference files needed for the task before writing or editing:
 
+For **conference submissions and seminar abstracts**, use the two voice references below and [references/talk_abstracts.md](./references/talk_abstracts.md). Follow the invitation's format and word limit. The journal blueprint applies to a paper abstract.
+
 1. **Always Read First**:
    - [references/voice_and_rhetoric.md](./references/voice_and_rhetoric.md) — Concise 15–22 word sentence target, natural burstiness (`SD >= 3.5`), Two-Sentence Split Rule, 3-Tier Audience Calibration, and Anti-LLM structure rules.
    - [references/author_signature_examples.md](./references/author_signature_examples.md) — Prof. Sun's five authentic strengths and calibrated Before/After revisions grounded in real manuscripts and proposals.
@@ -68,7 +70,7 @@ Read **only** the reference files needed for the task before writing or editing:
 1. **Journal & Proposal Drafting**: Select the audience tier (Tier 1 specialist, Tier 2 cross-disciplinary warrant, Tier 3 Program Manager), draft with concrete physical subjects in the first 6–7 words, punctuate every equation, and vary sentence length naturally (`SD >= 3.5`, hard ceiling 30 words).
 2. **Student / Co-Author Draft Revision**: Run `scripts/style_linter.py`, diagnose structural/mechanistic gaps, rewrite while preserving all technical facts and Prof. Sun's conceptual framing, re-lint to `100/100`, and append a brief **Revision Summary**.
 3. **Corpus Calibration**: Run `scripts/corpus_analyzer.py` (`ingest` $\to$ `extract-latex` $\to$ `analyze-style` $\to$ `compare-drafts`) strictly on folders explicitly designated by the user.
-4. **Mandatory Verification Gate**: Run `python3 -B scripts/style_linter.py check --input <draft> --output /tmp/wsun_lint_report.json` and fix all flagged issues until `passed: true` and `score: 100`. For full manuscripts, audit against `cmame-manuscript-critic`.
+4. **Mandatory Verification Gate**: For file drafts, run `python3 -B scripts/style_linter.py check --input <draft> --output <report.json>`. For chat-only drafts, call `lint_text(text, is_tex=False)` in memory for plain text, or use `is_tex=True` for LaTeX. Resolve flagged issues until `passed: true` and `score: 100`, preserving measurements, assumptions and qualifications. For full manuscripts, audit against `cmame-manuscript-critic`.
 
 ## Examples
 

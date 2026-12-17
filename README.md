@@ -11,7 +11,7 @@ Running `./install.sh` installs **both** `waiching-sun-writing` and `cmame-manus
 2. **Claude Code**: `~/.claude/skills/waiching-sun-writing` and `~/.claude/skills/cmame-manuscript-critic`
 3. **OpenAI Codex**: `~/.codex/skills/waiching-sun-writing` and `~/.codex/skills/cmame-manuscript-critic`
 
-### Option A: Via Private GitHub Repository (`WCS_writing_style` — Recommended)
+### Option A: Clone from GitHub
 ```bash
 git clone https://github.com/stvsun/WCS_writing_style.git
 cd WCS_writing_style
@@ -45,7 +45,6 @@ Sync this folder via Google Drive or Dropbox, open a terminal inside it on any M
 └── skills/
     ├── waiching-sun-writing/
     │   ├── SKILL.md                          # Main writing & revision skill
-    │   ├── LICENSE
     │   ├── agents/openai.yaml                # Codex metadata ($waiching-sun-writing)
     │   ├── scripts/
     │   │   ├── corpus_analyzer.py            # CLI for style metrics & LaTeX macro extraction
@@ -57,6 +56,7 @@ Sync this folder via Google Drive or Dropbox, open a terminal inside it on any M
     │   │   ├── voice_and_rhetoric.md         # 15-22 word cadence, burstiness & anti-LLM rules
     │   │   ├── math_and_mechanics_notation.md
     │   │   ├── journal_blueprints.md
+    │   │   ├── talk_abstracts.md             # Conference submissions and invited seminars
     │   │   ├── proposal_blueprints.md
     │   │   └── student_revision_playbook.md
     │   └── assets/
@@ -66,12 +66,22 @@ Sync this folder via Google Drive or Dropbox, open a terminal inside it on any M
     │       └── proposal_skeleton_nsf.tex
     └── cmame-manuscript-critic/
         ├── SKILL.md                          # 10-dimension CMAME pre-submission critic skill
-        ├── LICENSE
         └── references/
             └── cmame_rubric.md
 ```
 
 ---
+
+## Conference and seminar abstracts
+
+Give the writing skill the invitation, a source for the technical results, and
+any prior abstracts you want it to use as style examples. The
+[talk abstract guide](skills/waiching-sun-writing/references/talk_abstracts.md)
+keeps the venue's requirements separate from journal conventions.
+
+> Use `$waiching-sun-writing` to draft a conference abstract from the supplied
+> paper. Follow the invitation's word limit and the voice of my two seminar
+> abstracts. Show the draft here and explain two stylistic choices.
 
 ## Verification & NVIDIA SkillEvaluator Audits
 

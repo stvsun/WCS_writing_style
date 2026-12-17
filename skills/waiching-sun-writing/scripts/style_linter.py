@@ -234,9 +234,12 @@ def check_sentence_starts_with_symbol(tex: str) -> List[Dict[str, Any]]:
     return issues
 
 
-def _extract_clean_sentences(text: str) -> Tuple[List[str], List[int]]:
+def _extract_clean_sentences(text: str, is_tex: bool = True) -> Tuple[List[str], List[int]]:
     """Strip LaTeX/display blocks and extract prose sentences plus lengths."""
-    clean = re.sub(r"(?<!\\)%.*$", "", text, flags=re.MULTILINE)
+    # A literal percent sign is ordinary prose in Markdown and pasted abstracts.
+    clean = text
+    if is_tex:
+        clean = re.sub(r"(?<!\\)%.*$", "", text, flags=re.MULTILINE)
     if "\\begin{document}" in clean:
         clean = clean.split("\\begin{document}", 1)[1]
     if "\\end{document}" in clean:
@@ -432,7 +435,7 @@ def lint_text(text: str, is_tex: bool = True) -> Dict[str, Any]:
         issues.extend(check_display_equation_punctuation(text))
         issues.extend(check_sentence_starts_with_symbol(text))
 
-    sents, sent_lengths = _extract_clean_sentences(text)
+    sents, sent_lengths = _extract_clean_sentences(text, is_tex=is_tex)
     issues.extend(_check_sentence_cadence_and_connectors(sents, sent_lengths))
 
     mean_len = round(statistics.mean(sent_lengths), ROUND_DIGITS) if sent_lengths else 0.0

@@ -38,6 +38,25 @@ This thermodynamically consistent constitutive formulation preserves frame indif
         self.assertEqual(report["error_count"], 0)
         self.assertEqual(report["warning_count"], 0)
 
+    def test_percentage_preserves_plain_text_and_following_sentence(self) -> None:
+        abstract = (
+            "The measured load drops by 5% when the second crack forms. "
+            "We repeat the test with a finer mesh."
+        )
+        metrics = style_linter.lint_text(abstract, is_tex=False)["metrics"]
+        self.assertEqual(metrics["sentence_count"], 2)
+        self.assertEqual(metrics["mean_sentence_length_words"], 9.5)
+
+    def test_tex_percentage_and_comment(self) -> None:
+        tex = (
+            "The measured load drops by 5\\% when the second crack forms. "
+            "% This line contains a discarded sentence.\n"
+            "We repeat the test with a finer mesh."
+        )
+        metrics = style_linter.lint_text(tex, is_tex=True)["metrics"]
+        self.assertEqual(metrics["sentence_count"], 2)
+        self.assertEqual(metrics["mean_sentence_length_words"], 9.5)
+
     def test_flags_anti_llm_patterns(self) -> None:
         bad_md = (
             "Crucially, this work delves into the synergy of neural networks, "
